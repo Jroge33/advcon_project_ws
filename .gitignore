@@ -221,3 +221,23 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local course materials and submission artifacts
+/project.txt
+/submission_438608195.pdf
+/turtlebot_mvp.zip
+/output/
+
+# Local build and presentation scratch files
+/tmp/
+/.chart-data-*/
+.DS_Store
+~$*.pptx
+
+# Keep the results linked from the README and the data behind them.
+/results/*
+!/results/controller_comparison/
+!/results/straight_line_cad_off_reference/
+# Optional diagnostics are written when the published comparison is rerun.
+/results/controller_comparison/*/suspension.csv
+/results/controller_comparison/*/caster_model.csv
