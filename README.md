@@ -60,6 +60,8 @@ start the existing profile with `colima start turtlebot4`.
 
 ### Gazebo on Ubuntu or Windows
 
+These steps have not been tested on Ubuntu or Windows. See [AI use and contributions](#ai-use-and-contributions).
+
 The same image builds on x86-64 and ARM64 hosts. On Ubuntu, install
 [Docker Engine](https://docs.docker.com/engine/install/ubuntu/). On Windows,
 install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)
@@ -597,10 +599,37 @@ reducing the steady deficit and the braking dip. The compensated case met the
 torque and stayed within the command limit. These measurements are from one
 run per controller and condition. [Run the resistance comparison](#compensate-for-rolling-resistance).
 
+## AI use and contributions
+
+### Tools used
+
+- **OpenAI Codex** (coding agent)
+- **Claude Code** (coding agent)
+
+### What AI was used for
+
+| Area | AI use |
+| --- | --- |
+| Code | Codex helped to debug parts of the simulation and plotting code in [`sim/`](sim) to my specifications. |
+| Theory | Explaining concepts, checking derivations against the literature, and suggesting textbook references for the stability analysis and the friction model. |
+| README | Refining the wording and organization. Claude Code checked the reference details. |
+| Setup instructions | Claude Code wrote the [Ubuntu and Windows setup instructions](#gazebo-on-ubuntu-or-windows) and the Windows notes in [Python environment](#python-environment). Those instructions have not been tested on Ubuntu or Windows. |
+| Slides | Claude Code was used to apply the ICORE template to the background of my slides. |
+
+### My contributions
+
+- **Model:** the Euler–Lagrange derivation of the forward–pitch equations, including the forward COM offset and the caster support.
+- **Robot parameters:** the modified TurtleBot 4 CAD model and its mass properties.
+- **Stability analysis:** the equilibria, linearization, zero dynamics, and the Lyapunov argument for the SMC with a boundary layer.
+- **Controller design:** choosing SMC and the PI baseline, the sliding surface, and the gains.
+- **Experiments:** the braking-pulse test, the 4° pitch test, rolling-resistance compensation, and the evaluation metrics.
+- **Code:** writing the code myself and using AI to debug and write validation tests.
+- **Results:** interpreting the figures and drawing the conclusions.
+
 ## References
 
-- [Dhaouadi and Abu Hatab, differential-drive dynamics (2013)](https://doi.org/10.4172/2168-9695.1000107)
-- [Zhang et al., Lagrange model of a self-balancing two-wheeled robot on an inclined road (2022)](https://doi.org/10.1080/21642583.2021.2001768). With zero slope, its Eqs. (7)–(8) are this project's equations of motion without the forward COM offset d and the caster support k, c. The paper writes body pitch as θ and the slope angle as φ.
+- [R. Dhaouadi and A. Abu Hatab, "Dynamic modelling of differential-drive mobile robots using Lagrange and Newton-Euler methodologies: A unified framework," *Advances in Robotics & Automation*, 2(2), 1000107, 2013](https://doi.org/10.4172/2168-9695.1000107). Differential-drive dynamics.
+- [J. Zhang, T. Zhao, B. Guo, and S. Dian, "Fuzzy fractional-order PID control for two-wheeled self-balancing robots on inclined road surface," *Systems Science & Control Engineering*, 10(1), 289–299, 2022](https://doi.org/10.1080/21642583.2021.2001768). Lagrange model of the translation–pitch dynamics. With zero slope, its Eqs. (7)–(8) are this project's equations of motion without the forward COM offset d and the caster support k, c. The paper writes body pitch as θ and the slope angle as φ.
 - H. K. Khalil, *Nonlinear Systems*, 3rd ed., Prentice Hall, 2002. Linearization (§4.3),
   ultimate boundedness (§4.8), zero dynamics and minimum-phase systems (§13.2), and
   sliding mode control (§14.1).
