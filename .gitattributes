@@ -1,0 +1,5 @@
+# Files used inside the Linux container must keep LF line endings,
+# even when the repository is cloned on Windows.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.py text eol=lf

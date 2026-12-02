@@ -36,6 +36,9 @@ python3 -m venv .venv
 python3 -m pip install -r sim/requirements.txt
 ```
 
+On Windows, activate the environment with `.venv\Scripts\activate`. Use
+`py` or `python` in place of `python3` if `python3` is not found.
+
 ### Gazebo on an Apple Silicon Mac
 
 For new Gazebo simulations, use the ARM64 Ubuntu image in
@@ -55,7 +58,24 @@ container mounts the repository at `/workspace`, so files written to
 `results/` appear on the host. If the VM is stopped in a later session,
 start the existing profile with `colima start turtlebot4`.
 
-Check that the image can run the project script.
+### Gazebo on Ubuntu or Windows
+
+The same image builds on x86-64 and ARM64 hosts. On Ubuntu, install
+[Docker Engine](https://docs.docker.com/engine/install/ubuntu/). On Windows,
+install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)
+with the WSL 2 backend. On Windows, run every command in this README from an
+Ubuntu terminal under WSL, because the commands use bash syntax.
+
+Build the image and create a Docker context with the name used below, so
+the Gazebo commands work unchanged. On Ubuntu, add your user to the `docker`
+group or prefix the Docker commands with `sudo`.
+
+```sh
+docker build -t advcon-turtlebot4:jazzy sim
+docker context create colima-turtlebot4 --docker "host=unix:///var/run/docker.sock"
+```
+
+On any platform, check that the image can run the project script.
 
 ```sh
 docker --context colima-turtlebot4 run --rm -v "$PWD:/workspace" \
