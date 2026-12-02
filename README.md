@@ -182,11 +182,11 @@ $\epsilon=0.01\,\mathrm{m/s}$. With matched acceleration residual $w$,
 request total torque
 
 $$
-u=\frac{\dot v_r-f_v-Ks-\eta\operatorname{sat}(s/\epsilon)}{g_v}.
+u=\frac{\dot v_r-f_v-Ks-\eta\,\mathrm{sat}(s/\epsilon)}{g_v}.
 $$
 
 For continuous-time feedback and feasible torque, substitution gives
-$\dot V=-Ks^2-\eta s\operatorname{sat}(s/\epsilon)+sw$. If
+$\dot V=-Ks^2-\eta s\,\mathrm{sat}(s/\epsilon)+sw$. If
 $|w|\le\bar w<\eta$, then outside the boundary layer
 $\dot V\le-Ks^2-(\eta-\bar w)|s|<0$. Inside the layer the scalar error has
 ultimate bound $\bar w/(K+\eta/\epsilon)$, with nominal convergence to zero.
