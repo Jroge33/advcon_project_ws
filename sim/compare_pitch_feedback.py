@@ -1,4 +1,20 @@
-"""Compare PI and two SMC models on the same nonlinear pitch transient."""
+"""Compare PI and two SMC models on the same nonlinear pitch transient.
+
+All three controllers drive the same plant from 4 degrees of initial pitch,
+zero speed, and zero pitch rate, using the gains, torque limit, and 100 Hz
+update rate of the Gazebo comparison. There is no rolling resistance or brake.
+
+- PI: speed feedback and a zero-pitch feedforward only.
+- Fixed-model SMC: the SMC law evaluated at phi = q = 0.
+- Pitch-aware SMC: the same law, fed the true pitch and pitch rate.
+
+The two SMC runs differ only in the pitch used inside the controller, so their
+gap isolates the effect of pitch feedback. The plant matches the pitch-aware
+model exactly, so treat the result as a best case.
+
+Example:
+    python3 sim/compare_pitch_feedback.py --output results/pitch_feedback
+"""
 
 import argparse
 import csv
@@ -19,7 +35,8 @@ PI_KI = 2.50  # N m per m, per wheel
 
 
 def run_comparison(plant):
-    integral = 0.0
+    """Simulate all three controllers and return {name: rows}."""
+    integral = 0.0  # PI integrator state, carried between controller samples
 
     def pi(state, desired_speed, desired_acceleration, period):
         nonlocal integral
@@ -51,6 +68,7 @@ def run_comparison(plant):
 
 
 def metrics(rows):
+    """Summarize the first second (the pitch transient) and the full run."""
     transient = [row for row in rows if row["time_s"] <= TRANSIENT_END]
     errors = [row["speed_error_m_s"] for row in transient]
     return {
@@ -65,6 +83,7 @@ def metrics(rows):
 
 
 def write_csv(path, rows):
+    """Write a list of dicts with the keys of the first row as the header."""
     with path.open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
         writer.writeheader()
@@ -72,6 +91,7 @@ def write_csv(path, rows):
 
 
 def plot(runs, output):
+    """Plot speed error, pitch, and torque during the first second."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -98,7 +118,9 @@ def plot(runs, output):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    """Run the comparison and write per-controller CSVs, metrics.csv, and the figure."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, default=Path("results/pitch_feedback"))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)

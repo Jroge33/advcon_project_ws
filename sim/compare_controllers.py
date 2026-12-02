@@ -1,4 +1,13 @@
-"""Summarize and plot the matched Gazebo speed-controller runs."""
+"""Summarize and plot the matched Gazebo speed-controller runs.
+
+Expects four run folders written by check_caster_contact.py:
+smc_nominal, smc_disturbed, pi_nominal, pi_disturbed. Each folder contains
+tracking.csv, contacts.csv, and clearance.csv. Writes metrics.csv and
+comparison.png into the same directory.
+
+Example:
+    python3 sim/compare_controllers.py results/controller_comparison
+"""
 
 import argparse
 import csv
@@ -10,16 +19,23 @@ from straight_line import HOLD_TIME, RAMP_TIME
 
 RECOVERY_BAND = 0.01  # m/s around reference speed
 RECOVERY_DWELL = 0.25  # s continuously inside the band
-HOLD_END = RAMP_TIME + HOLD_TIME
+HOLD_END = RAMP_TIME + HOLD_TIME  # s, when the stopping ramp begins
 EVALUATION_END = 2 * RAMP_TIME + HOLD_TIME + 3.0
 
 
 def read_csv(path):
+    """Read a numeric CSV into a list of {column: float} rows."""
     with path.open(newline="") as stream:
         return [{key: float(value) for key, value in row.items()} for row in csv.DictReader(stream)]
 
 
 def analyze(tracking, contacts, clearance):
+    """Compute the tracking, recovery, torque, and caster-contact metrics for one run.
+
+    Recovery time is measured from the end of the braking pulse until the
+    speed error stays within RECOVERY_BAND for RECOVERY_DWELL. It is None if
+    that never happens before the hold ends, or if the run had no pulse.
+    """
     times = [row["time_s"] for row in tracking]
     errors = [abs(row["speed_m_s"] - row["reference_m_s"]) for row in tracking]
     disturbed = [i for i, row in enumerate(tracking) if row["disturbance_per_wheel_Nm"]]
@@ -28,8 +44,9 @@ def analyze(tracking, contacts, clearance):
     if disturbed:
         first = disturbed[0]
         end = disturbed[-1] + 1
+        # Peak error from pulse start until the stopping ramp begins.
         peak_during_recovery = max(error for t, error in zip(times[first:], errors[first:]) if t < HOLD_END)
-        inside_since = None
+        inside_since = None  # start of the current stretch inside the band
         for time, error in zip(times[end:], errors[end:]):
             if time >= HOLD_END:
                 break
@@ -57,6 +74,7 @@ def analyze(tracking, contacts, clearance):
 
 
 def plot(runs, output):
+    """Plot speed and torque for both controllers, nominal and disturbed."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -94,7 +112,9 @@ def plot(runs, output):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    """Analyze the four runs and write metrics.csv and comparison.png."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     runs = {}

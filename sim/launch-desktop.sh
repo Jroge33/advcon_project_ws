@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
+# Container entry point. Starts a lightweight desktop on the virtual X display
+# and serves it with noVNC on port 6080, so Gazebo can be viewed in a browser.
+
 openbox &
 x11vnc -display "$DISPLAY" -localhost -forever -shared -nopw -rfbport 5900 &
 websockify --web /usr/share/novnc 6080 127.0.0.1:5900 &

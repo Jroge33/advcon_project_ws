@@ -1,4 +1,13 @@
-"""Summarize the matched Gazebo SMC runs with and without resistance compensation."""
+"""Summarize the matched Gazebo SMC runs with and without resistance compensation.
+
+Expects four run folders written by check_caster_contact.py --smc:
+original_nominal, original_disturbed, compensated_nominal, and
+compensated_disturbed. The compensated runs add --smc-rolling-resistance.
+Writes metrics.csv and comparison.png into the same directory.
+
+Example:
+    python3 sim/compare_rolling_resistance.py results/smc_rolling_resistance
+"""
 
 import argparse
 import csv
@@ -8,11 +17,12 @@ from statistics import mean
 from compare_controllers import EVALUATION_END, HOLD_END, analyze, read_csv
 
 
-MODELS = (("original", "#244972"), ("compensated", "#08796d"))
+MODELS = (("original", "#244972"), ("compensated", "#08796d"))  # (run prefix, plot color)
 CASES = ("nominal", "disturbed")
 
 
 def plot(runs, output):
+    """Plot speed and torque during the hold for the original and compensated SMC."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -57,7 +67,9 @@ def plot(runs, output):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    """Analyze the four runs and write metrics.csv and comparison.png."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     runs = {}
@@ -67,6 +79,8 @@ def main():
             path = args.directory / f"{model}_{case}"
             tracking = [row for row in read_csv(path / "tracking.csv")
                         if row["time_s"] <= EVALUATION_END + 1e-9]
+            # Steady hold before the brake starts at 5.0 s (ramp end 3.0 s + 2.0 s delay).
+            # The mean error here is the steady-state offset caused by rolling resistance.
             hold = [row for row in tracking if 4.0 <= row["time_s"] < 4.9]
             summary.append({
                 "model": model,

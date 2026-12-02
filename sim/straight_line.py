@@ -1,10 +1,20 @@
-"""Nonlinear torque-input forward/pitch simulation with sampled SMC."""
+"""Nonlinear torque-input forward/pitch simulation with sampled SMC.
+
+Integrates the model in model.py with fourth-order Runge-Kutta and runs the
+speed profile shared by every experiment: a cosine ramp from rest to 0.18 m/s,
+a constant-speed hold, a cosine ramp back to rest, then 3 s at rest. The
+default case starts the chassis at 4 degrees of pitch.
+
+Example:
+    python3 sim/straight_line.py --output results/straight_line
+"""
 
 import argparse
 import csv
 import math
 from pathlib import Path
 
+# Support both "python3 sim/straight_line.py" and package-style imports.
 if __package__:
     from .controllers import smc_control
     from .model import Plant
@@ -38,6 +48,11 @@ def reference(time, *, ramp_time=RAMP_TIME):
 
 
 def step(plant, state, wheel_torque, acceleration_disturbance, *, dt=DT):
+    """Advance (x, v, phi, q) by one RK4 step with a constant per-wheel torque.
+
+    acceleration_disturbance is an unmodeled term added to v_dot. It is the w
+    that the SMC switching gain must dominate.
+    """
     def derivative(current):
         _, speed, pitch, pitch_rate = current
         fv, gv, fq, gq = plant.acceleration_terms(pitch, pitch_rate, speed=speed)
@@ -45,6 +60,7 @@ def step(plant, state, wheel_torque, acceleration_disturbance, *, dt=DT):
         return speed, fv + gv * total_torque + acceleration_disturbance, pitch_rate, fq + gq * total_torque
 
     def shifted(slope, interval):
+        # Intermediate RK4 state: state + interval * slope.
         return tuple(value + interval * rate for value, rate in zip(state, slope))
 
     first = derivative(state)
@@ -60,7 +76,13 @@ def step(plant, state, wheel_torque, acceleration_disturbance, *, dt=DT):
 
 def simulate(plant, initial_pitch, disturbance_bound, initial_speed=0.0, *,
              torque_law=None, control_steps: int = 1):
-    """Integrate the plant with a wheel torque held for control_steps RK4 steps."""
+    """Integrate the plant with a wheel torque held for control_steps RK4 steps.
+
+    torque_law(state, desired_speed, desired_acceleration, period) returns
+    (per-wheel torque, limited flag). It defaults to the pitch-aware SMC. With
+    control_steps = 5 and DT = 2 ms, the controller runs at 100 Hz, as in
+    Gazebo. Returns one dict per integration step, ready for CSV output.
+    """
     if control_steps < 1:
         raise ValueError("control_steps must be positive")
     if torque_law is None:
@@ -69,13 +91,16 @@ def simulate(plant, initial_pitch, disturbance_bound, initial_speed=0.0, *,
 
     state = (0.0, initial_speed, initial_pitch, 0.0)
     rows = []
+    # Two ramps, the hold, and 3 s at rest after stopping.
     for index in range(round((2 * RAMP_TIME + HOLD_TIME + 3) / DT) + 1):
         time = index * DT
         desired_speed, desired_acceleration = reference(time)
+        # Zero-order hold: update the torque only at controller sample times.
         if index % control_steps == 0:
             period = control_steps * DT if index else 0.0
             wheel_torque, limited = torque_law(state, desired_speed, desired_acceleration, period)
         position, speed, pitch, pitch_rate = state
+        # Optional 1 Hz sinusoidal acceleration disturbance with amplitude w_bar.
         disturbance = disturbance_bound * math.sin(2 * math.pi * time)
         rows.append({
             "time_s": time, "position_m": position, "reference_m_s": desired_speed,
@@ -89,6 +114,7 @@ def simulate(plant, initial_pitch, disturbance_bound, initial_speed=0.0, *,
 
 
 def report(plant, rows, directory):
+    """Write straight_line.csv and straight_line.png, then print summary metrics."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -126,7 +152,9 @@ def report(plant, rows, directory):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    """Parse command-line options and run one standalone SMC simulation."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, default=Path("results/straight_line"))
     parser.add_argument("--initial-pitch-deg", type=float, default=4.0)
     parser.add_argument("--initial-speed", type=float, default=0.0, help="initial speed in m/s")

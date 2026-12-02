@@ -1,4 +1,18 @@
-"""Run an isolated Gazebo caster-contact check using Create 3 geometry."""
+"""Run an isolated Gazebo caster-contact check using Create 3 geometry.
+
+Builds a one-robot Gazebo world from the stock Create 3 description, with the
+base link's mass properties replaced by the modified TurtleBot 4 CAD values
+(high camera mast). Runs one of four modes:
+
+- default: velocity check through the stock DiffDrive plugin
+- --torque-pulse: open-loop equal-torque pulse to check the effort interface
+- --smc or --pi: closed-loop wheel-torque speed control at 100 Hz
+
+ROS 2 talks to Gazebo through ros_gz_bridge. Pose feedback provides speed,
+pitch, pitch rate, and caster clearance. Torque commands go to the
+ApplyJointForce plugin on each wheel joint. Results are written as CSVs in
+--output. See the README for the full set of commands.
+"""
 
 import argparse
 import csv
@@ -26,18 +40,21 @@ from model import GAZEBO_ROLLING_RESISTANCE, LiftedCasterPlant, Plant
 from straight_line import HOLD_TIME, RAMP_TIME, reference
 
 
-CASTER_RADIUS = 0.01
+# Create 3 geometry from the stock URDF, plus modified-robot CAD values.
+# The CAD export is in pounds and inches; convert to kg and m.
+CASTER_RADIUS = 0.01  # m
 CASTER_CENTER = (0.125, 0.0, 0.0139)  # m in the stock model frame
 AXLE_Z = 0.0402  # m in the stock model frame, before suspension travel
-CAD_MASS = 12.099 * 0.45359237
-CAD_COM = tuple(inches * 0.0254 for inches in (0.921, 0.012, 11.611))
+CAD_MASS = 12.099 * 0.45359237  # kg, whole robot
+CAD_COM = tuple(inches * 0.0254 for inches in (0.921, 0.012, 11.611))  # m from the axle center
+# kg m^2, whole-robot moments of inertia about axes through the axle center
 CAD_AXLE_INERTIA = tuple(value * 0.45359237 * 0.0254**2
                          for value in (5870.794, 5865.398, 218.979))
-SETTLE_TIME = 3.0
+SETTLE_TIME = 3.0  # s of simulation time to let the robot settle on its contacts
 PULSE_TORQUE = 0.04  # N m per wheel
 PULSE_DURATION = 0.50  # seconds of simulation time
 PULSE_START = 0.25  # zero-command baseline before the pulse
-PULSE_TEST_DURATION = 2.0
+PULSE_TEST_DURATION = 2.0  # s
 WHEEL_JOINTS = ("left_wheel_joint", "right_wheel_joint")
 SUSPENSION_JOINTS = ("wheel_drop_left_joint", "wheel_drop_right_joint")
 CONTROL_PERIOD = 0.01  # s of simulation time
@@ -51,13 +68,22 @@ BRAKE_TORQUE = -0.025  # N m per wheel, added after the actuator clamp
 
 
 def effort_topic(joint):
+    """Gazebo topic that sets the torque on one wheel joint."""
     return f"/model/create3/joint/{joint}/cmd_force"
 
 
 def chassis_properties(com_forward):
-    """Remove the separately simulated parts from the CAD mass properties."""
+    """Remove the separately simulated parts from the CAD mass properties.
+
+    Gazebo simulates the wheels, suspension drop links, and caster as separate
+    links, so their mass and inertia are subtracted from the whole-robot CAD
+    values. Returns (mass, COM, principal inertias) for base_link, with the COM
+    relative to the axle center and inertias about that COM. com_forward
+    overrides the whole-robot forward COM offset for sensitivity sweeps.
+    """
     # Wheel/drop centers share the nominal axle. Treat the caster as a sphere.
     radius, width, half_track = 0.03575, 0.015, 0.233 / 2
+    # Solid-disk wheels (0.2 kg), cube drop links (0.05 kg), solid-sphere caster (0.01 kg).
     wheel_axial = 0.2 * radius**2 / 2
     wheel_transverse = 0.2 * (3 * radius**2 + width**2) / 12
     drop_inertia = 0.05 * 0.05**2 / 6
@@ -76,9 +102,13 @@ def chassis_properties(com_forward):
                    for i in range(3))
 
     def shift(part_mass, offset, axis):
+        # Parallel-axis term m * (squared distance from the given axis).
         return part_mass * sum(value**2 for i, value in enumerate(offset) if i != axis)
 
-    # Keep the CAD central inertias fixed when sweeping the COM offset.
+    # Move the CAD axle inertia to the whole-robot COM, then back to the axle at
+    # the (possibly overridden) COM. Subtract each separate part about the axle,
+    # then move the remainder to the base-link COM. The CAD central inertias
+    # stay fixed when sweeping the COM offset.
     inertia = tuple(CAD_AXLE_INERTIA[i] - shift(CAD_MASS, CAD_COM, i)
                     + shift(CAD_MASS, total_center, i)
                     - sum(moment[i] + shift(part_mass, pos, i)
@@ -88,6 +118,14 @@ def chassis_properties(com_forward):
 
 
 def build_world(directory, com_forward, use_effort, gui=False):
+    """Write the test world SDF into directory and return its path.
+
+    The stock Create 3 URDF is expanded with xacro, converted to SDF, stripped
+    to the chassis, wheels, suspension, and caster, and given the CAD-based
+    base-link inertia. A contact sensor is added on the caster and a pose
+    publisher on the model. use_effort selects torque-controlled wheels
+    (ApplyJointForce) or the velocity-controlled DiffDrive plugin.
+    """
     prefix = Path(subprocess.check_output(
         ["ros2", "pkg", "prefix", "irobot_create_description"], text=True
     ).strip())
@@ -118,6 +156,7 @@ def build_world(directory, com_forward, use_effort, gui=False):
                     if uri.text.startswith(root):
                         uri.text = str(description / uri.text.removeprefix(root))
                         break
+    # Replace the stock base-link inertia with the CAD-based chassis values.
     base = model.find("link[@name='base_link']/inertial")
     mass, (x, y, z), (ixx, iyy, izz) = chassis_properties(com_forward)
     base.find("mass").text = str(mass)
@@ -130,6 +169,7 @@ def build_world(directory, com_forward, use_effort, gui=False):
     contact = ET.SubElement(sensor, "contact")
     ET.SubElement(contact, "collision").text = caster.find("collision").get("name")
     ET.SubElement(contact, "topic").text = "/caster_contacts"
+    # Spawn 3 mm above the floor so the robot settles onto its contacts.
     model.insert(0, ET.fromstring("<pose>0 0 0.003 0 0 0</pose>"))
     if use_effort:
         for joint in WHEEL_JOINTS:
@@ -155,6 +195,7 @@ def build_world(directory, com_forward, use_effort, gui=False):
         <use_pose_vector_msg>true</use_pose_vector_msg><topic>/caster_test_pose</topic>
         <update_frequency>250</update_frequency>
       </plugin>'''))
+    # Flat-floor world with 2 ms physics steps; the GUI elements are added only with --gui.
     sdf = ET.fromstring('''<sdf version="1.9"><world name="caster_test">
       <physics name="test" type="ignored"><max_step_size>0.002</max_step_size>
         <real_time_factor>0.8</real_time_factor></physics>
@@ -228,12 +269,21 @@ def build_world(directory, com_forward, use_effort, gui=False):
 
 
 def stamp_seconds(stamp):
+    """Convert a ROS time stamp to seconds."""
     return stamp.sec + stamp.nanosec * 1e-9
 
 
 def controller_plant(com_forward, settled_pitch, plant_type=Plant, *, rolling_resistance=0.0):
+    """Build the controller model from the same CAD values used in Gazebo.
+
+    The chassis COM is rotated into the settled-pitch frame, so pitch is
+    measured from the pose that Gazebo settles into. k and c are the assumed
+    support values from the standalone model.
+    """
     mass, (x, _, z), (_, iyy, _) = chassis_properties(com_forward)
     sine, cosine = math.sin(settled_pitch), math.cos(settled_pitch)
+    # forward_mass adds the reflected wheel inertia 2 * (0.2 r^2 / 2) / r^2 = 0.2 kg.
+    # pitch_inertia moves the chassis inertia to the axle (parallel-axis theorem).
     return plant_type(forward_mass=CAD_MASS + 0.2, chassis_mass=mass,
                  com_height=z * cosine - x * sine, com_forward=x * cosine + z * sine,
                  pitch_inertia=iyy + mass * (x*x + z*z), wheel_radius=0.03575,
@@ -243,6 +293,14 @@ def controller_plant(com_forward, settled_pitch, plant_type=Plant, *, rolling_re
 def record(torque_pulse, controller, com_forward, sim, gui, *,
            switching_gain, boundary_layer, brake_torque, ramp_time, duration,
            caster_aware, rolling_resistance):
+    """Run the ROS node until the experiment ends and return the recorded data.
+
+    The /clock callback drives control: time zero is set after settling, and
+    the controller then runs every CONTROL_PERIOD of simulation time. The pose
+    callback estimates speed, pitch, pitch rate, and caster clearance. The
+    returned tuple depends on the mode, and main() passes it to the matching
+    summarize function.
+    """
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node("caster_check")
     use_effort = torque_pulse or controller is not None
@@ -267,6 +325,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
     brake_start = ramp_time + BRAKE_DELAY
 
     def on_clock(msg):
+        """Advance simulation time and publish the next wheel command."""
         nonlocal clock, start, plant, lifted_plant, trim_pitch, next_update, integral, last_update
         clock = stamp_seconds(msg.clock)
         # Wait for settling and live feedback before defining time zero and pitch trim.
@@ -275,6 +334,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
                 and all(command.get_subscription_count() for command in commands)):
             start = clock
             if controller is not None:
+                # Pitch is measured relative to this settled pose (phi = 0).
                 trim_pitch = estimate[2]
                 plant = controller_plant(com_forward, trim_pitch, rolling_resistance=rolling_resistance)
                 if caster_aware:
@@ -299,6 +359,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
                 pitch = absolute_pitch - trim_pitch
                 desired, acceleration = reference(elapsed, ramp_time=ramp_time)
                 if controller == "smc":
+                    # Pitch-aware SMC: the live pitch and pitch rate enter the model terms.
                     # Switch on geometric clearance using the same pose sample as the pitch estimate.
                     use_lifted = caster_aware and clearance > CASTER_LIFT_CLEARANCE
                     caster_modes.append((elapsed, int(use_lifted)))
@@ -327,6 +388,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
                 commands[0].publish(twist)
 
     def on_pose(msg):
+        """Estimate caster clearance, speed, pitch, and pitch rate from the model pose."""
         nonlocal pose_previous, estimate
         for transform in msg.transforms:
             pose_frames.add(transform.child_frame_id)
@@ -339,6 +401,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
             stamp = stamp_seconds(transform.header.stamp)
             poses.append((stamp, clearance))
             if use_effort:
+                # Standard quaternion-to-Euler conversions for yaw and pitch.
                 yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y**2 + q.z**2))
                 pos = transform.transform.translation
                 base_poses.append((stamp, pos.x, pos.y, yaw))
@@ -350,6 +413,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
                     if pose_previous is not None and stamp > pose_previous[0]:
                         old_stamp, old_x, old_y, old_pitch = pose_previous
                         dt = stamp - old_stamp
+                        # Finite-difference axle speed, projected onto the heading.
                         speed = ((x - old_x) * math.cos(yaw) + (y - old_y) * math.sin(yaw)) / dt
                         rate = (pitch - old_pitch) / dt
                         if estimate is not None:
@@ -361,6 +425,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
                     pose_previous = (stamp, x, y, pitch)
 
     def on_contact(msg):
+        # Record the time of every message that reports caster-floor contact.
         if msg.contacts:
             contacts.append(stamp_seconds(msg.header.stamp))
 
@@ -369,6 +434,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
     node.create_subscription(TFMessage, "/caster_test_pose", on_pose, 100)
     if use_effort:
         def on_joints(msg):
+            # Log wheel speeds and suspension extension (in mm).
             stamp = stamp_seconds(msg.header.stamp)
             velocity = dict(zip(msg.name, msg.velocity))
             if all(joint in velocity for joint in WHEEL_JOINTS):
@@ -382,6 +448,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
         node.create_subscription(Odometry, "/test_odom", lambda msg: speeds.append(
             (stamp_seconds(msg.header.stamp), msg.twist.twist.linear.x)), 50)
     try:
+        # Abort if the simulation clock stalls; in GUI mode the timer starts once Play is pressed.
         wall_budget = max(60.0, 4 * duration)
         deadline = None if gui else time.monotonic() + wall_budget
         while start is None or clock < start + duration + 0.1:
@@ -393,6 +460,7 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
                 raise RuntimeError("Gazebo clock did not complete the experiment")
             rclpy.spin_once(node, timeout_sec=0.1)
     finally:
+        # Always leave the wheels unpowered.
         if use_effort:
             for command in commands:
                 command.publish(Float64(data=0.0))
@@ -408,6 +476,11 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
 
 
 def summarize_pulse(output, start, contacts, poses, commands, wheels, base):
+    """Save the torque-pulse data and check that the effort interface works.
+
+    The check requires forward motion, both wheels spinning, little yaw, and
+    torque commands that turn on and off as scheduled.
+    """
     end = start + PULSE_TEST_DURATION
     pulse_end = start + PULSE_START + PULSE_DURATION
     pose_samples = [row for row in base if start <= row[0] <= end]
@@ -455,6 +528,7 @@ def summarize_pulse(output, start, contacts, poses, commands, wheels, base):
 
 
 def summarize(output, start, contacts, poses, speeds, *, duration):
+    """Save the velocity-mode run and report caster clearance and contact gaps."""
     end = start + duration
     samples = [(t, gap) for t, gap in poses if start <= t <= end]
     if len(samples) < 100 or samples[-1][0] - samples[0][0] < duration - 0.1:
@@ -486,6 +560,11 @@ def summarize(output, start, contacts, poses, speeds, *, duration):
 
 
 def summarize_tracking(output, start, contacts, poses, rows, suspension, caster_modes, *, duration):
+    """Save a closed-loop SMC or PI run and print its tracking summary.
+
+    tracking.csv is the file used by compare_controllers.py and
+    compare_rolling_resistance.py.
+    """
     end = start + duration
     contact_times = sorted({t for t in contacts if start <= t <= end})
     intervals = [start, *contact_times, end]
@@ -518,7 +597,9 @@ def summarize_tracking(output, start, contacts, poses, rows, suspension, caster_
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    """Validate options, build the world, start Gazebo and the bridge, and run."""
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--com-forward", type=float, default=CAD_COM[0],
                         help="override the whole-robot COM offset forward of the axle, in meters")
     parser.add_argument("--output", type=Path, required=True)
@@ -547,6 +628,7 @@ def main():
     parser.add_argument("--gui", action="store_true",
                         help="show Gazebo and wait for Play before starting the run")
     args = parser.parse_args()
+    # Reject options that do not apply to the selected mode, or values that are not finite.
     if not math.isfinite(args.com_forward):
         parser.error("COM offset must be finite")
     ramp_time = RAMP_TIME
@@ -600,6 +682,7 @@ def main():
         sim = subprocess.Popen(["gz", "sim", *sim_flags, "-v", "3", str(world)],
                                stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         # State and clock travel from Gazebo to ROS, while wheel effort travels the other way.
+        # In bridge syntax, "[" means Gazebo to ROS and "]" means ROS to Gazebo.
         topics = ["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
                   "/caster_contacts@ros_gz_interfaces/msg/Contacts[gz.msgs.Contacts",
                   "/caster_test_pose@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V"]
@@ -631,6 +714,7 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
+            # Stop the bridge and Gazebo process groups, escalating to SIGKILL if needed.
             for process in (bridge, sim):
                 if process.poll() is None:
                     os.killpg(process.pid, signal.SIGTERM)

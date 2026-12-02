@@ -1,3 +1,5 @@
+# ROS 2 Jazzy + Gazebo Harmonic image (ARM64-compatible) for the Gazebo experiments.
+# Software OpenGL and a virtual X display let Gazebo run without a GPU, viewed through noVNC.
 FROM ros:jazzy-ros-base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
