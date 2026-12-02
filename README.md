@@ -347,48 +347,12 @@ the reference for 0.25 s during the hold.
 
 #### Controller block diagrams
 
-```mermaid
-flowchart LR
-    subgraph smc["Sliding-mode control"]
-        direction TB
-        SRef["Speed and acceleration reference"]
-        SErr["Sliding variable s = v − vᵣ"]
-        SReach["Reaching law −Ks − η sat(s/ε)"]
-        SModel["Forward model fᵥ and gᵥ"]
-        SInv["Model inversion and split into<br/>equal wheel torques"]
-        SLimit["Per-wheel torque limit"]
-        SBot["Gazebo robot"]
-        SFeedback["Pose-derived speed, pitch, and pitch rate"]
+These diagrams are from slide 9 of the
+[final presentation](presentation/TurtleBot_4_Torque_Control.pdf).
 
-        SRef -->|desired speed| SErr --> SReach --> SInv
-        SRef -->|desired acceleration| SInv
-        SModel --> SInv --> SLimit -->|wheel torque| SBot
-        SBot -->|pose| SFeedback
-        SFeedback -->|speed| SErr
-        SFeedback -->|pitch and pitch rate| SModel
-    end
+![Sliding-mode control block diagram: reference, sliding variable, reaching law, model inversion using pitch-dependent model terms, per-wheel torque limit, brake pulse, and robot with measured-speed feedback](presentation/figures/smc_block_diagram.png)
 
-    subgraph pi["PI with acceleration feedforward"]
-        direction TB
-        PRef["Speed and acceleration reference"]
-        PErr["Speed error e = vᵣ − v"]
-        PProp["Proportional correction Kₚe"]
-        PInt["Integral correction Kᵢ∫e dt"]
-        PFeed["Feedforward from nominal torque gain"]
-        PSum["Sum per-wheel torque"]
-        PLimit["Per-wheel torque limit"]
-        PBot["Gazebo robot"]
-        PFeedback["Pose-derived speed"]
-
-        PRef -->|desired speed| PErr
-        PErr --> PProp --> PSum
-        PErr --> PInt --> PSum
-        PRef -->|desired acceleration| PFeed --> PSum
-        PSum --> PLimit -->|wheel torque| PBot
-        PLimit -. saturation status for anti-windup .-> PInt
-        PBot -->|pose| PFeedback -->|speed| PErr
-    end
-```
+![PI block diagram: acceleration feedforward plus proportional and integral speed-error terms, per-wheel torque limit with anti-windup, brake pulse, and robot with measured-speed feedback](presentation/figures/pi_block_diagram.png)
 
 Both loops track forward speed. SMC uses live pitch and pitch rate to update
 the forward-acceleration model before calculating torque. PI uses the torque
