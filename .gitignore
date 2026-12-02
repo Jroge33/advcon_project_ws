@@ -227,6 +227,9 @@ __marimo__/
 /submission_438608195.pdf
 /turtlebot_mvp.zip
 /output/
+/chat_hist.md
+/inl_status_update_phase2_12_01.pptx
+/Fuzzy fractional-order PID control for two-wheeled self-balancing robots on inclined road surface.pdf
 
 # Local build and presentation scratch files
 /tmp/
@@ -238,6 +241,12 @@ __marimo__/
 /results/*
 !/results/controller_comparison/
 !/results/straight_line_cad_off_reference/
+!/results/pitch_feedback/
+/results/pitch_feedback/*
+!/results/pitch_feedback/comparison.png
+!/results/smc_rolling_resistance/
+/results/smc_rolling_resistance/*
+!/results/smc_rolling_resistance/comparison.png
 # Optional diagnostics are written when the published comparison is rerun.
 /results/controller_comparison/*/suspension.csv
 /results/controller_comparison/*/caster_model.csv

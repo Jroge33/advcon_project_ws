@@ -58,15 +58,23 @@ def step(plant, state, wheel_torque, acceleration_disturbance, *, dt=DT):
     )
 
 
-def simulate(plant, initial_pitch, disturbance_bound, initial_speed=0.0):
+def simulate(plant, initial_pitch, disturbance_bound, initial_speed=0.0, *,
+             torque_law=None, control_steps: int = 1):
+    """Integrate the plant with a wheel torque held for control_steps RK4 steps."""
+    if control_steps < 1:
+        raise ValueError("control_steps must be positive")
+    if torque_law is None:
+        def torque_law(state, desired_speed, desired_acceleration, _period):
+            return smc_control(plant, state, desired_speed, desired_acceleration, disturbance_bound)
+
     state = (0.0, initial_speed, initial_pitch, 0.0)
     rows = []
     for index in range(round((2 * RAMP_TIME + HOLD_TIME + 3) / DT) + 1):
         time = index * DT
         desired_speed, desired_acceleration = reference(time)
-        wheel_torque, limited = smc_control(
-            plant, state, desired_speed, desired_acceleration, disturbance_bound
-        )
+        if index % control_steps == 0:
+            period = control_steps * DT if index else 0.0
+            wheel_torque, limited = torque_law(state, desired_speed, desired_acceleration, period)
         position, speed, pitch, pitch_rate = state
         disturbance = disturbance_bound * math.sin(2 * math.pi * time)
         rows.append({

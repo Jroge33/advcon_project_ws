@@ -4,6 +4,9 @@ from dataclasses import dataclass
 import math
 
 
+GAZEBO_ROLLING_RESISTANCE = 0.923  # N, identified from the nominal steady hold
+
+
 @dataclass(frozen=True)
 class Plant:
     # CAD-based mass properties for the straight-line approximation.
@@ -16,6 +19,7 @@ class Plant:
     pitch_damping: float = 9.0  # N m s/rad, assumed
     wheel_torque_limit: float = 0.30  # N m per wheel
     com_forward: float = 0.02554  # m ahead of the axle at the settled pitch
+    rolling_resistance: float = 0.0  # N, effective longitudinal force at cruising speed
 
     def __post_init__(self):
         largest_coupling = self.chassis_mass * math.hypot(self.com_height, self.com_forward)
@@ -48,7 +52,8 @@ class Plant:
         return gravity_from_trim - self.pitch_stiffness * pitch - self.pitch_damping * pitch_rate
 
     def _longitudinal_force(self, speed):
-        return 0.0
+        # Regularize the sign near rest so the resistive force vanishes at zero speed.
+        return -self.rolling_resistance * math.tanh(speed / 0.01)
 
 
 class LiftedCasterPlant(Plant):
@@ -67,7 +72,7 @@ class CompliantCasterPlant(Plant):
     caster_below_axle: float = 0.0263  # m below the axle at trim
     caster_stiffness: float = 1e7  # N/m, effective model parameter
     caster_dissipation: float = 50.0  # s/m, effective model parameter
-    rolling_resistance: float = 0.923  # N, estimated from the Gazebo steady hold
+    rolling_resistance: float = GAZEBO_ROLLING_RESISTANCE
 
     @property
     def caster_preload(self):
@@ -98,6 +103,3 @@ class CompliantCasterPlant(Plant):
     def _pitch_moment(self, pitch, pitch_rate, gravity_from_trim):
         _, force, arm = self.caster_contact(pitch, pitch_rate)
         return gravity_from_trim + 9.81 * self.chassis_mass * self.com_forward - arm * force
-
-    def _longitudinal_force(self, speed):
-        return -self.rolling_resistance * math.tanh(speed / 0.01)

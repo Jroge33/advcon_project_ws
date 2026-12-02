@@ -22,7 +22,7 @@ from std_msgs.msg import Float64
 from tf2_msgs.msg import TFMessage
 
 from controllers import SMC_BOUNDARY_LAYER, pi_control, smc_control
-from model import LiftedCasterPlant, Plant
+from model import GAZEBO_ROLLING_RESISTANCE, LiftedCasterPlant, Plant
 from straight_line import HOLD_TIME, RAMP_TIME, reference
 
 
@@ -231,17 +231,18 @@ def stamp_seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
-def controller_plant(com_forward, settled_pitch, plant_type=Plant):
+def controller_plant(com_forward, settled_pitch, plant_type=Plant, *, rolling_resistance=0.0):
     mass, (x, _, z), (_, iyy, _) = chassis_properties(com_forward)
     sine, cosine = math.sin(settled_pitch), math.cos(settled_pitch)
     return plant_type(forward_mass=CAD_MASS + 0.2, chassis_mass=mass,
                  com_height=z * cosine - x * sine, com_forward=x * cosine + z * sine,
                  pitch_inertia=iyy + mass * (x*x + z*z), wheel_radius=0.03575,
-                 pitch_stiffness=40.0, pitch_damping=9.0)
+                 pitch_stiffness=40.0, pitch_damping=9.0, rolling_resistance=rolling_resistance)
 
 
 def record(torque_pulse, controller, com_forward, sim, gui, *,
-           switching_gain, boundary_layer, brake_torque, ramp_time, duration, caster_aware):
+           switching_gain, boundary_layer, brake_torque, ramp_time, duration,
+           caster_aware, rolling_resistance):
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node("caster_check")
     use_effort = torque_pulse or controller is not None
@@ -275,9 +276,11 @@ def record(torque_pulse, controller, com_forward, sim, gui, *,
             start = clock
             if controller is not None:
                 trim_pitch = estimate[2]
-                plant = controller_plant(com_forward, trim_pitch)
+                plant = controller_plant(com_forward, trim_pitch, rolling_resistance=rolling_resistance)
                 if caster_aware:
-                    lifted_plant = controller_plant(com_forward, trim_pitch, LiftedCasterPlant)
+                    lifted_plant = controller_plant(
+                        com_forward, trim_pitch, LiftedCasterPlant, rolling_resistance=rolling_resistance,
+                    )
         if start is not None:
             elapsed = clock - start
             if torque_pulse:
@@ -534,6 +537,9 @@ def main():
                         help="override the Gazebo SMC boundary-layer width in m/s")
     parser.add_argument("--smc-caster-aware", action="store_true",
                         help="switch the SMC to a caster-up model during measured lift")
+    parser.add_argument("--smc-rolling-resistance", type=float, nargs="?",
+                        const=GAZEBO_ROLLING_RESISTANCE, metavar="NEWTONS",
+                        help=f"compensate for rolling resistance (flag alone uses {GAZEBO_ROLLING_RESISTANCE:g} N)")
     parser.add_argument("--brake-disturbance", action="store_true",
                         help="add a brief braking torque during the hold")
     parser.add_argument("--brake-torque", type=float, metavar="MAGNITUDE",
@@ -554,6 +560,13 @@ def main():
     controller = "smc" if args.smc else "pi" if args.pi else None
     if args.smc_caster_aware and not args.smc:
         parser.error("--smc-caster-aware requires --smc")
+    rolling_resistance = 0.0
+    if args.smc_rolling_resistance is not None:
+        if not args.smc:
+            parser.error("--smc-rolling-resistance requires --smc")
+        rolling_resistance = args.smc_rolling_resistance
+        if not math.isfinite(rolling_resistance) or rolling_resistance < 0:
+            parser.error("SMC rolling resistance must be finite and nonnegative")
     switching_gain = SMC_SWITCHING_GAIN
     if args.smc_switching_gain is not None:
         if not args.smc:
@@ -605,7 +618,7 @@ def main():
             data = record(args.torque_pulse, controller, args.com_forward, sim, args.gui,
                           switching_gain=switching_gain, boundary_layer=boundary_layer,
                           brake_torque=brake_torque, ramp_time=ramp_time, duration=duration,
-                          caster_aware=args.smc_caster_aware)
+                          caster_aware=args.smc_caster_aware, rolling_resistance=rolling_resistance)
             if controller is not None:
                 summarize_tracking(args.output, *data, duration=duration)
             elif args.torque_pulse:

@@ -14,7 +14,7 @@ def smc_control(
 ):
     """Return per-wheel sliding-mode torque and saturation status."""
     _, speed, pitch, pitch_rate = state
-    speed_drift, speed_gain, _, _ = plant.acceleration_terms(pitch, pitch_rate)
+    speed_drift, speed_gain, _, _ = plant.acceleration_terms(pitch, pitch_rate, speed=speed)
     error = speed - desired_speed
     # The standalone default exceeds the assumed disturbance bound by 0.12 m/s².
     # Gazebo experiments can supply an independently tuned switching gain.
