@@ -130,21 +130,21 @@ longitudinal velocity is $v+bq$ and its vertical velocity is $-aq$.
 Including reflected wheel inertia in $M$ and using axle-referenced $I$ gives
 the kinetic energy and effective potential
 
-$$
+```math
 T=\tfrac12 M v^2+mbvq+\tfrac12 Iq^2,
 \qquad U=mg(b+d\phi)+\tfrac12 k\phi^2.
-$$
+```
 
 The linear term in $U$ represents the local support preload that balances gravity
 at the settled pose. The generalized forces are $u/r$ in translation and $-u-cq$
 in pitch. The $-u$ term is the motor reaction on the chassis. Applying the
 Euler–Lagrange equations yields $\dot x=v$, $\dot\phi=q$, and
 
-$$
+```math
 \begin{bmatrix}M&mb\\mb&I\end{bmatrix}
 \begin{bmatrix}\dot v\\\dot q\end{bmatrix}=
 \begin{bmatrix}u/r+ma q^2\\-u+mg(a-d)-k\phi-cq\end{bmatrix}.
-$$
+```
 
 The mass determinant is $\Delta=MI-m^2b^2$. Since $b^2\le h^2+d^2$,
 the default determinant has a lower bound of approximately 7.12 (in SI units).
@@ -158,40 +158,40 @@ $mg(a-d)-k\phi=0$. The bound $k>mg\sqrt{h^2+d^2}$ makes the right-hand side
 strictly decreasing, so $\phi=0$ is the unique pitch equilibrium of these equations.
 Every $x$ is allowed. The no-drag linearization has a stable pitch pair from
 
-$$
+```math
 (I-m^2h^2/M)\ddot\phi+c\dot\phi+(k-mgh)\phi=0.
-$$
+```
 
 It also has two zero eigenvalues associated with translation. A small initial
 velocity at $\phi=q=0$ persists and causes unbounded position drift, so an
 individual fixed-position open-loop equilibrium is unstable. The reduced pitch
-mode decays locally, with poles $-3.58\pm2.52j\,\mathrm{s^{-1}}$ for the
+mode decays locally, with poles $-3.58\pm2.52j\thinspace \mathrm{s^{-1}}$ for the
 default parameters.
 
 On ideal speed tracking at constant reference speed, eliminating wheel torque
 gives pitch inertia $I+rmh$ in place of $I-m^2h^2/M$. Since both $c$ and $k-mgh$
 are positive here, the linearized internal pitch dynamics are locally
-asymptotically stable, with poles $-2.54\pm2.68j\,\mathrm{s^{-1}}$.
+asymptotically stable, with poles $-2.54\pm2.68j\thinspace \mathrm{s^{-1}}$.
 During ramps, reference acceleration forces this mode.
 This local result assumes continuous contact and feasible actuator torque.
 
 ### Sliding-mode torque law
 
-Let $s=v-v_r$, $V=s^2/2$, $K=3\,\mathrm{s^{-1}}$, and
-$\epsilon=0.01\,\mathrm{m/s}$. With matched acceleration residual $w$,
+Let $s=v-v_r$, $V=s^2/2$, $K=3\thinspace \mathrm{s^{-1}}$, and
+$\epsilon=0.01\thinspace \mathrm{m/s}$. With matched acceleration residual $w$,
 request total torque
 
-$$
+```math
 u=\frac{\dot v_r-f_v-Ks-\eta\,\mathrm{sat}(s/\epsilon)}{g_v}.
-$$
+```
 
 For continuous-time feedback and feasible torque, substitution gives
-$\dot V=-Ks^2-\eta s\,\mathrm{sat}(s/\epsilon)+sw$. If
+$\dot V=-Ks^2-\eta s\thinspace \mathrm{sat}(s/\epsilon)+sw$. If
 $|w|\le\bar w<\eta$, then outside the boundary layer
 $\dot V\le-Ks^2-(\eta-\bar w)|s|<0$. Inside the layer the scalar error has
 ultimate bound $\bar w/(K+\eta/\epsilon)$, with nominal convergence to zero.
-The Python disturbance case uses $\eta=\bar w+0.12\,\mathrm{m/s^2}$.
-The Gazebo run uses $\eta=0.45\,\mathrm{m/s^2}$ as a tuning value. Its measured
+The Python disturbance case uses $\eta=\bar w+0.12\thinspace \mathrm{m/s^2}$.
+The Gazebo run uses $\eta=0.45\thinspace \mathrm{m/s^2}$ as a tuning value. Its measured
 response includes sampling, filtering, and contact mismatch, and no bound on
 all those residuals has been established. The Lyapunov result applies to
 forward speed error in the reduced model under its stated assumptions.
@@ -426,7 +426,7 @@ docker --context colima-turtlebot4 run --rm -v "$PWD:/workspace" \
 For the stronger pulse, add `--brake-torque 0.035`. For a nominal run, omit
 `--brake-disturbance`. Use a separate output directory for each run.
 
-The sweep kept $K=3\,\mathrm{s^{-1}}$ and used the sum of absolute changes
+The sweep kept $K=3\thinspace \mathrm{s^{-1}}$ and used the sum of absolute changes
 in commanded wheel torque over the first 0.75 s after the pulse as a measure
 of torque variation. With the stronger pulse, increasing the width from
 0.010 to 0.0125 m/s reduced that variation by 31%, increased peak speed error
