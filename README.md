@@ -514,7 +514,7 @@ run per controller and condition. [Run the resistance comparison](#compensate-fo
 | --- | --- |
 | Code | Codex helped to debug parts of the simulation and plotting code in [`sim/`](sim) to my specifications. |
 | Theory | Explaining concepts, checking derivations against the literature, and suggesting textbook references for the stability analysis and the friction model. |
-| README | Refining the wording and organization. Claude Code checked the reference details. |
+| README | Refining the wording and organization. |
 | Setup instructions | Claude Code wrote the [Ubuntu and Windows setup instructions](#gazebo-on-ubuntu-or-windows) and the Windows notes in [Python environment](#python-environment). Those instructions have not been tested on Ubuntu or Windows. |
 | Slides | Claude Code was used to apply the ICORE template to the background of my slides. |
 
