@@ -6,14 +6,34 @@ the midterm proposal's planar trajectory-tracking study to forward motion
 and chassis pitch. A standalone nonlinear model tests the effect of pitch
 feedback. An effort-actuated Gazebo model tests braking disturbance rejection.
 
-To run the project, start with [Setup](#setup), then choose the
-[standalone Python experiments](#straight-line-torque-controller-experiment) or the
-[matched Gazebo comparison](#run-the-comparison). The main comparison figure can
-also be [regenerated from the saved data](#regenerate-the-main-figures) using Python.
+**Highlights**
 
-The final presentation is in [`presentation/`](presentation) as a
-[PDF](presentation/TurtleBot_4_Torque_Control.pdf) and a
-[PowerPoint file](presentation/TurtleBot_4_Torque_Control.pptx).
+- In the Gazebo braking test, PI had the smaller speed dip (0.023 vs. 0.032 m/s),
+  and SMC returned to the reference sooner (0.15 vs. 0.48 s).
+- From a 4° initial tilt in the standalone model, feeding live pitch to the
+  SMC reduced peak speed error by about 97% relative to the same SMC without it.
+- Rolling-resistance compensation raised the SMC hold speed from 0.1752 to
+  0.1798 m/s against a 0.18 m/s target and reduced the peak braking error
+  from 0.032 to 0.010 m/s.
+
+**Documents:** [model and stability analysis](docs/theory.md) ·
+final presentation ([PDF](presentation/TurtleBot_4_Torque_Control.pdf),
+[PowerPoint](presentation/TurtleBot_4_Torque_Control.pptx))
+
+**Contents**
+
+1. [Setup](#setup)
+2. [Model and theory](#model-and-theory)
+3. [Simulation code](#simulation-code)
+4. [Standalone Python experiments](#straight-line-torque-controller-experiment)
+5. [Gazebo torque-control experiments](#gazebo-torque-control-experiments)
+6. [Results](#results)
+7. [AI use and contributions](#ai-use-and-contributions)
+8. [References](#references)
+
+To reproduce the results, start with [Setup](#setup). The main figures can be
+[regenerated from the saved data](#regenerate-the-main-figures) using Python
+alone, without Gazebo.
 
 ## Setup
 
@@ -99,142 +119,20 @@ To regenerate the rolling-resistance figure, run the four
 [rolling-resistance cases](#compensate-for-rolling-resistance) and use the
 plotting command in that section.
 
-## Model and stability analysis
+## Model and theory
 
-The state is $(x,v,\phi,q)$ with axle displacement $x$, forward speed $v$, pitch
-$\phi$ measured from the settled pose, and pitch rate $q$. Positive pitch moves an
-elevated COM forward. The control input is total wheel torque $u=\tau_L+\tau_R$,
-with both wheels receiving $u/2$. The tracked output is $v$. The reduced model assumes
-level ground, rolling wheels, a rigid chassis and payload, and continuous ground
-contact near trim. It omits yaw, roll, drivetrain dynamics, and longitudinal drag.
-
-| Reduced-model parameter | Value | Basis |
-|---|---:|---|
-| Effective forward mass $M$ | 5.688 kg | 5.488 kg CAD assembly plus 0.20 kg reflected wheel inertia |
-| Pitching chassis mass $m$ | 4.978 kg | CAD mass after subtracting components represented separately in Gazebo |
-| Chassis-only COM up $h$ and forward $d$ | 0.3252 m, 0.02554 m | CAD mass split at the nominal axle geometry |
-| Chassis pitch inertia $I$ about axle | 1.716 kg·m² | CAD axle moment with separately modeled parts removed, rounded |
-| Drive-wheel radius $r$ | 0.03575 m | Create 3 simulator geometry |
-| Support stiffness $k$ and damping $c$ | 40 N·m/rad, 9 N·m·s/rad | Provisional, uncalibrated |
-| Per-wheel controller limit | ±0.30 N·m | Simulation assumption |
-
-For the full CAD selection, the nominal COM is 0.29492 m above and 0.02339 m
-ahead of the axle. The Gazebo controller adjusts the chassis COM coordinates
-to its measured settled pitch before evaluating the reduced equations.
-
-### Derivation
-
-Define $a(\phi)=d\cos\phi+h\sin\phi$ and $b(\phi)=h\cos\phi-d\sin\phi$.
-The chassis COM is at $(x+a,b)$ relative to the nominal axle height. Its
-longitudinal velocity is $v+bq$ and its vertical velocity is $-aq$.
-Including reflected wheel inertia in $M$ and using axle-referenced $I$ gives
-the kinetic energy and effective potential
+The controller model couples forward speed $v$ and chassis pitch $\phi$
+through the elevated center of mass:
 
 ```math
-T=\tfrac12 M v^2+mbvq+\tfrac12 Iq^2,
-\qquad U=mg(b+d\phi)+\tfrac12 k\phi^2.
+\dot v=f_v(\phi,q)+g_v(\phi)\,u,
 ```
 
-The linear term in $U$ represents the local support preload that balances gravity
-at the settled pose. The generalized forces are $u/r$ in translation and $-u-cq$
-in pitch. The $-u$ term is the motor reaction on the chassis. Applying the
-Euler–Lagrange equations yields $\dot x=v$, $\dot\phi=q$, and
-
-```math
-\begin{bmatrix}M&mb\\mb&I\end{bmatrix}
-\begin{bmatrix}\dot v\\\dot q\end{bmatrix}=
-\begin{bmatrix}u/r+ma q^2\\-u+mg(a-d)-k\phi-cq\end{bmatrix}.
-```
-
-The mass determinant is $\Delta=MI-m^2b^2$. Since $b^2\le h^2+d^2$,
-the default determinant has a lower bound of approximately 7.12 (in SI units).
-The code checks positive definiteness before running. Inverting this matrix gives
-$\dot v=f_v+g_v u$ with $g_v=(I/r+mb)/\Delta>0$ for these parameters.
-
-### Open-loop equilibria and pitch dynamics
-
-With zero torque and zero disturbance, equilibria have $v=q=0$ and solve
-$mg(a-d)-k\phi=0$. The bound $k>mg\sqrt{h^2+d^2}$ makes the right-hand side
-strictly decreasing, so $\phi=0$ is the unique pitch equilibrium of these equations.
-Every $x$ is allowed. The no-drag linearization has a stable pitch pair from
-
-```math
-(I-m^2h^2/M)\ddot\phi+c\dot\phi+(k-mgh)\phi=0.
-```
-
-It also has two zero eigenvalues associated with translation. A small initial
-velocity at $\phi=q=0$ persists and causes unbounded position drift, so an
-individual fixed-position open-loop equilibrium is unstable. The reduced pitch
-mode decays locally, with poles $-3.58\pm2.52j\thinspace \mathrm{s^{-1}}$ for the
-default parameters.
-
-On ideal speed tracking at constant reference speed, eliminating wheel torque
-gives pitch inertia $I+rmh$ in place of $I-m^2h^2/M$. Since both $c$ and $k-mgh$
-are positive here, the linearized internal pitch dynamics are locally
-asymptotically stable, with poles $-2.54\pm2.68j\thinspace \mathrm{s^{-1}}$.
-During ramps, reference acceleration forces this mode.
-This local result assumes continuous contact and feasible actuator torque.
-
-### Sliding-mode torque law
-
-Let $s=v-v_r$, $V=s^2/2$, $K=3\thinspace \mathrm{s^{-1}}$, and
-$\epsilon=0.01\thinspace \mathrm{m/s}$. With matched acceleration residual $w$,
-request total torque
-
-```math
-u=\frac{\dot v_r-f_v-Ks-\eta\,\mathrm{sat}(s/\epsilon)}{g_v}.
-```
-
-For continuous-time feedback and feasible torque, substitution gives
-$\dot V=-Ks^2-\eta s\thinspace \mathrm{sat}(s/\epsilon)+sw$. If
-$|w|\le\bar w<\eta$, then outside the boundary layer
-$\dot V\le-Ks^2-(\eta-\bar w)|s|<0$. Inside the layer the scalar error has
-ultimate bound $\bar w/(K+\eta/\epsilon)$, with nominal convergence to zero.
-The Python disturbance case uses $\eta=\bar w+0.12\thinspace \mathrm{m/s^2}$.
-The Gazebo run uses $\eta=0.45\thinspace \mathrm{m/s^2}$ as a tuning value. Its measured
-response includes sampling, filtering, and contact mismatch, and no bound on
-all those residuals has been established. The Lyapunov result applies to
-forward speed error in the reduced model under its stated assumptions.
-
-## Optional stock TurtleBot 4 demo
-
-After [Gazebo setup](#gazebo-on-an-apple-silicon-mac), launch the stock
-velocity-commanded simulator from the repository root. The project’s
-wheel-torque experiments launch their own Gazebo world.
-
-```sh
-docker --context colima-turtlebot4 run -d --init --name advcon-turtlebot4 \
-  -p 127.0.0.1:6080:6080 -v "$PWD:/workspace" advcon-turtlebot4:jazzy
-```
-
-Open [Gazebo in your browser](http://localhost:6080/vnc.html?autoconnect=1&resize=scale).
-The desktop endpoint is bound to localhost. The default world is `maze`. Set
-`-e TB4_WORLD=warehouse` on the `docker run` command to change worlds.
-
-Check the sim clock and the robot's odometry from a second terminal:
-
-```sh
-docker --context colima-turtlebot4 exec advcon-turtlebot4 bash -c \
-  'source /opt/ros/jazzy/setup.bash && ros2 topic echo /clock --once'
-docker --context colima-turtlebot4 exec advcon-turtlebot4 bash -c \
-  'source /opt/ros/jazzy/setup.bash && ros2 topic echo /odom --once'
-```
-
-The simulated robot starts docked. To try a short drive, enter the container:
-
-```sh
-docker --context colima-turtlebot4 exec -it advcon-turtlebot4 bash
-source /opt/ros/jazzy/setup.bash
-ros2 action send_goal /undock irobot_create_msgs/action/Undock '{}'
-ros2 topic pub --times 80 -r 10 /cmd_vel geometry_msgs/msg/TwistStamped \
-  '{twist: {linear: {x: 0.10}}}'
-ros2 topic pub --once /cmd_vel geometry_msgs/msg/TwistStamped '{}'
-```
-
-Use `docker --context colima-turtlebot4 logs -f advcon-turtlebot4` to watch
-startup. Use `docker --context colima-turtlebot4 stop advcon-turtlebot4` to stop
-the sim and `docker --context colima-turtlebot4 start advcon-turtlebot4` to resume
-with the same configuration.
+where $u$ is the total wheel torque and $q=\dot\phi$. The SMC cancels the
+modeled terms $f_v$ and $g_v$ and adds a boundary-layer reaching law on the
+speed error $s=v-v_r$. The [model and stability analysis](docs/theory.md)
+gives the Euler–Lagrange derivation, model parameters, open-loop equilibria,
+zero dynamics, and Lyapunov argument.
 
 ## Simulation code
 
@@ -250,8 +148,8 @@ with the same configuration.
 
 Git tracks the three main comparison figures, the CSV data for the original
 Gazebo comparison, and the reduced-model off-reference run. The commands
-below regenerate the other CSVs locally. Generated presentation files are
-stored in `output/`.
+below regenerate the other CSVs locally. The slides and block-diagram figures
+are in [`presentation/`](presentation).
 
 ## Straight-line torque-controller experiment
 
@@ -491,6 +389,46 @@ to watch the braking test. Choose a separate `--output` directory for each run
 you want to keep. Gazebo displays the stock Create 3 geometry with the
 modified robot's CAD mass properties. The camera mast is represented in the
 chassis inertia and center of mass.
+
+## Optional stock TurtleBot 4 demo
+
+After [Gazebo setup](#gazebo-on-an-apple-silicon-mac), launch the stock
+velocity-commanded simulator from the repository root. The project’s
+wheel-torque experiments launch their own Gazebo world.
+
+```sh
+docker --context colima-turtlebot4 run -d --init --name advcon-turtlebot4 \
+  -p 127.0.0.1:6080:6080 -v "$PWD:/workspace" advcon-turtlebot4:jazzy
+```
+
+Open [Gazebo in your browser](http://localhost:6080/vnc.html?autoconnect=1&resize=scale).
+The desktop endpoint is bound to localhost. The default world is `maze`. Set
+`-e TB4_WORLD=warehouse` on the `docker run` command to change worlds.
+
+Check the sim clock and the robot's odometry from a second terminal:
+
+```sh
+docker --context colima-turtlebot4 exec advcon-turtlebot4 bash -c \
+  'source /opt/ros/jazzy/setup.bash && ros2 topic echo /clock --once'
+docker --context colima-turtlebot4 exec advcon-turtlebot4 bash -c \
+  'source /opt/ros/jazzy/setup.bash && ros2 topic echo /odom --once'
+```
+
+The simulated robot starts docked. To try a short drive, enter the container:
+
+```sh
+docker --context colima-turtlebot4 exec -it advcon-turtlebot4 bash
+source /opt/ros/jazzy/setup.bash
+ros2 action send_goal /undock irobot_create_msgs/action/Undock '{}'
+ros2 topic pub --times 80 -r 10 /cmd_vel geometry_msgs/msg/TwistStamped \
+  '{twist: {linear: {x: 0.10}}}'
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/TwistStamped '{}'
+```
+
+Use `docker --context colima-turtlebot4 logs -f advcon-turtlebot4` to watch
+startup. Use `docker --context colima-turtlebot4 stop advcon-turtlebot4` to stop
+the sim and `docker --context colima-turtlebot4 start advcon-turtlebot4` to resume
+with the same configuration.
 
 ## Results
 

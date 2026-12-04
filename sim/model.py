@@ -10,7 +10,7 @@ input u is the total wheel torque (left + right). The equations of motion are
 with a(phi) = d cos(phi) + h sin(phi) and b(phi) = h cos(phi) - d sin(phi), the
 COM offsets ahead of and above the axle in the level frame. The k, c terms
 model the front caster as a soft pitch support about the settled pose. See the
-README "Model and stability analysis" section for the derivation.
+derivation in docs/theory.md.
 """
 
 from dataclasses import dataclass
